@@ -12,7 +12,6 @@ if (! defined('ABSPATH')) {
 class XclearDeepLAdmin
 {
     private const OPTION_API_KEY        = 'xclear_deepl_api_key';
-    private const OPTION_CLAUDE_API_KEY = 'xclear_claude_api_key';
     private const AJAX_ACTION           = 'xclear_deepl_translate_post';
     private const AJAX_ACTION_TERM      = 'xclear_deepl_translate_term';
     private const AJAX_ACTION_SYNC_CATS = 'xclear_deepl_sync_categories';
@@ -28,6 +27,16 @@ class XclearDeepLAdmin
         'placeholder', 'button_text', 'label', 'heading', 'prefix', 'suffix',
         'inner_text', 'html', 'tab_title', 'tab_content',
         'accordion_title', 'accordion_content',
+
+        // ── Elementor Form widget (field_options is "label|value" lines and
+        //    is deliberately NOT listed: DeepL would mangle the values) ─────
+        'field_label', 'form_name', 'email_subject', 'email_subject_2',
+        'success_message', 'error_message', 'server_message',
+        'invalid_message', 'required_field_message',
+
+        // ── xclear nav / search widgets ───────────────────────────────────
+        'btn1_label', 'btn2_label', 'nothing_found_message_text',
+        'nothing_found_message', 'search_input_placeholder_text', 'load_more_no_posts_custom_message',
 
         // ── Elementor Pro "Nav Menu" widget ────────────────────────────────
         'item_title',      // repeater: menu item label
@@ -106,6 +115,21 @@ class XclearDeepLAdmin
 
         // ── xclear-list-category-widget ───────────────────────────────────
         'custom_description',  // repeater: per-category description override
+        'header_description',  // header description
+        'card_button_text',    // card button label
+
+        // ── xclear-hero-widget ────────────────────────────────────────────
+        'hero_title',               // repeater: slide title
+        'hero_desc',                // repeater: slide description
+        'btn_primary_text',         // repeater: primary button label
+        'btn_secondary_text',       // repeater: secondary button label
+        'static_hero_title',        // static mode title
+        'static_hero_desc',         // static mode description
+        'static_btn_primary_text',  // static mode primary button
+        'static_btn_secondary_text', // static mode secondary button
+
+        // ── xclear-applications-widget ────────────────────────────────────
+        'title_highlight',     // highlighted part of heading
     ];
 
     private array $langMap = [
@@ -146,19 +170,17 @@ class XclearDeepLAdmin
 
         if (isset($_POST['xclear_save_key']) && check_admin_referer('xclear_save_settings')) {
             update_option(self::OPTION_API_KEY, sanitize_text_field($_POST['xclear_api_key'] ?? ''));
-            update_option(self::OPTION_CLAUDE_API_KEY, sanitize_text_field($_POST['xclear_claude_api_key'] ?? ''));
-            echo '<div class="notice notice-success is-dismissible"><p>API keys saved.</p></div>';
+            echo '<div class="notice notice-success is-dismissible"><p>API key saved.</p></div>';
         }
 
         $savedKey       = get_option(self::OPTION_API_KEY, '');
-        $savedClaudeKey = get_option(self::OPTION_CLAUDE_API_KEY, '');
         $polylangOk     = function_exists('pll_get_post_translations');
         $nonce          = wp_create_nonce(self::NONCE_ACTION);
 
         $posts = [];
         if ($polylangOk) {
             $posts = get_posts([
-                'post_type'   => ['page', 'post', 'product'],
+                'post_type'   => ['page', 'post', 'product', 'project'],
                 'post_status' => 'publish',
                 'numberposts' => -1,
                 'lang'        => 'en',
@@ -188,6 +210,22 @@ class XclearDeepLAdmin
 
             $posts = array_merge($posts, $templates);
         }
+
+        // Split into one table per content type.
+        $groupLabels = [
+            'page'              => ['📄', 'Pages'],
+            'product'           => ['🛒', 'Products'],
+            'project'           => ['🏗️', 'Projects'],
+            'post'              => ['📰', 'Posts'],
+            'elementor_library' => ['🧩', 'Elementor Library (header / footer / archive templates)'],
+        ];
+        $groups = array_fill_keys(array_keys($groupLabels), []);
+        foreach ($posts as $p) {
+            if (isset($groups[$p->post_type])) {
+                $groups[$p->post_type][] = $p;
+            }
+        }
+
 
         $terms = [];
         if ($polylangOk) {
@@ -244,45 +282,16 @@ class XclearDeepLAdmin
                                 </p>
                             </td>
                         </tr>
-                        <tr>
-                            <th style="width:130px;padding-left:0">Claude API Key</th>
-                            <td style="padding-left:0">
-                                <div style="display:flex;gap:8px;align-items:center">
-                                    <input type="password" name="xclear_claude_api_key"
-                                           value="<?php echo esc_attr($savedClaudeKey); ?>"
-                                           class="regular-text" style="width:380px"
-                                           placeholder="sk-ant-xxxxxxxxxxxxxxxxxxxxxxxx">
-                                    <button type="submit" name="xclear_save_key" class="button">Save key</button>
-                                    <?php if ($savedClaudeKey): ?>
-                                        <span style="color:#46b450">✓ Key saved</span>
-                                    <?php endif; ?>
-                                </div>
-                                <p class="description" style="margin-top:4px">
-                                    Uses <code>claude-haiku-4-5</code>. Get your key at <a href="https://console.anthropic.com/settings/keys" target="_blank">console.anthropic.com</a>
-                                </p>
-                            </td>
-                        </tr>
                     </table>
                 </form>
             </div>
 
-            <!-- Translate tool -->
+            <!-- Translation options (shared by every table below) -->
             <div class="postbox" style="padding:0 20px 20px">
-                <h2 class="hndle" style="padding:12px 0"><span>📄 Translate pages / posts / products</span></h2>
+                <h2 class="hndle" style="padding:12px 0"><span>⚙️ Translation options</span></h2>
 
                 <!-- Options bar -->
                 <div style="display:flex;gap:32px;margin-bottom:16px;flex-wrap:wrap;align-items:flex-start">
-                    <div>
-                        <strong style="display:block;margin-bottom:6px">Translation Engine</strong>
-                        <label style="display:block;cursor:pointer;margin-bottom:4px">
-                            <input type="radio" name="engine" id="engine-deepl" value="deepl" checked>
-                            DeepL
-                        </label>
-                        <label style="display:block;cursor:pointer">
-                            <input type="radio" name="engine" id="engine-claude" value="claude">
-                            Claude (Haiku 4.5)
-                        </label>
-                    </div>
                     <div>
                         <strong style="display:block;margin-bottom:6px">Target languages</strong>
                         <?php foreach ($this->langMap as $code => $info): ?>
@@ -314,17 +323,25 @@ class XclearDeepLAdmin
                         </label>
                     </div>
                 </div>
+            </div>
 
-                <?php if (empty($posts)): ?>
-                    <p><em>No published English pages found.<?php echo $polylangOk ? ' Make sure pages are assigned to the English language in Polylang.' : ''; ?></em></p>
-                <?php else: ?>
+            <?php if (empty($posts)): ?>
+                <div class="postbox" style="padding:12px 20px"><em>No published English content found.<?php echo $polylangOk ? ' Make sure content is assigned to the English language in Polylang.' : ''; ?></em></div>
+            <?php endif; ?>
+
+            <?php foreach ($groups as $gType => $gPosts):
+                if (empty($gPosts)) { continue; }
+                [$gIcon, $gLabel] = $groupLabels[$gType];
+            ?>
+            <div class="postbox" style="padding:0 20px 20px" data-group-box="<?php echo esc_attr($gType); ?>">
+                <h2 class="hndle" style="padding:12px 0"><span><?php echo $gIcon . ' ' . esc_html($gLabel); ?> <span style="color:#999;font-weight:400">(<?php echo count($gPosts); ?>)</span></span></h2>
 
                     <!-- Posts table -->
                     <table class="wp-list-table widefat fixed striped" style="margin-bottom:12px">
                         <thead>
                             <tr>
                                 <th style="width:32px">
-                                    <input type="checkbox" id="check-all" title="Select all" checked>
+                                    <input type="checkbox" class="check-all-group" data-group="<?php echo esc_attr($gType); ?>" title="Select all" checked>
                                 </th>
                                 <th>Title</th>
                                 <th style="width:48px;text-align:center">ID</th>
@@ -336,16 +353,15 @@ class XclearDeepLAdmin
                             </tr>
                         </thead>
                         <tbody>
-                            <?php foreach ($posts as $post):
+                            <?php foreach ($gPosts as $post):
                                 $translations = pll_get_post_translations($post->ID);
                             ?>
                                 <tr id="post-row-<?php echo $post->ID; ?>">
                                     <td>
-                                        <input type="checkbox" class="post-check" value="<?php echo $post->ID; ?>" checked>
+                                        <input type="checkbox" class="post-check" data-group="<?php echo esc_attr($gType); ?>" value="<?php echo $post->ID; ?>" checked>
                                     </td>
                                     <td>
                                         <strong><?php echo esc_html($post->post_title ?: '(no title)'); ?></strong>
-                                        <span style="color:#999;font-size:11px;margin-left:4px"><?php echo esc_html($post->post_type); ?></span>
                                     </td>
                                     <td style="text-align:center;color:#999"><?php echo $post->ID; ?></td>
                                     <?php foreach ($this->langMap as $code => $info):
@@ -356,7 +372,8 @@ class XclearDeepLAdmin
                                                 $hasContent = (bool) get_post_meta($tPostId, 'product_short_description', true)
                                                            || (bool) get_post_meta($tPostId, 'product_advantages', true);
                                             } else {
-                                                $hasContent = (bool) get_post_meta($tPostId, '_elementor_data', true);
+                                                $hasContent = (bool) get_post_meta($tPostId, '_elementor_data', true)
+                                                           || trim((string) get_post_field('post_content', $tPostId)) !== '';
                                             }
                                         }
                                     ?>
@@ -375,19 +392,17 @@ class XclearDeepLAdmin
                             <?php endforeach; ?>
                         </tbody>
                     </table>
-
                     <!-- Action bar -->
                     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:16px">
-                        <button class="button" id="btn-select-all">Select all</button>
-                        <button class="button" id="btn-deselect-all">Deselect all</button>
-                        <button class="button button-primary" id="btn-translate" <?php echo ($savedKey || $savedClaudeKey) ? '' : 'disabled title="Save an API key first"'; ?>>
-                            ▶ Translate selected
+                        <button class="button btn-select-group" data-group="<?php echo esc_attr($gType); ?>">Select all</button>
+                        <button class="button btn-deselect-group" data-group="<?php echo esc_attr($gType); ?>">Deselect all</button>
+                        <button class="button button-primary btn-translate" data-group="<?php echo esc_attr($gType); ?>" <?php echo $savedKey ? '' : 'disabled title="Save an API key first"'; ?>>
+                            ▶ Translate selected <?php echo esc_html(strtolower($gLabel)); ?>
                         </button>
-                        <span id="translate-status" style="color:#666;font-size:13px"></span>
+                        <span class="translate-status" data-group="<?php echo esc_attr($gType); ?>" style="color:#666;font-size:13px"></span>
                     </div>
-
-                <?php endif; ?>
             </div>
+            <?php endforeach; ?>
 
             <!-- Translate categories -->
             <div class="postbox" style="padding:0 20px 20px">
@@ -450,7 +465,7 @@ class XclearDeepLAdmin
                     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:16px">
                         <button class="button" id="btn-select-all-terms">Select all</button>
                         <button class="button" id="btn-deselect-all-terms">Deselect all</button>
-                        <button class="button button-primary" id="btn-translate-terms" <?php echo ($savedKey || $savedClaudeKey) ? '' : 'disabled title="Save an API key first"'; ?>>
+                        <button class="button button-primary" id="btn-translate-terms" <?php echo $savedKey ? '' : 'disabled title="Save an API key first"'; ?>>
                             ▶ Translate selected categories
                         </button>
                         <span id="translate-terms-status" style="color:#666;font-size:13px"></span>
@@ -507,16 +522,19 @@ class XclearDeepLAdmin
             }
 
             // ── Checkbox controls
-            $('#check-all').on('change', function () {
-                $('.post-check').prop('checked', this.checked);
+            function groupSel(cls, g) { return $(cls).filter(function () { return $(this).data('group') === g; }); }
+            $('.check-all-group').on('change', function () {
+                groupSel('.post-check', $(this).data('group')).prop('checked', this.checked);
             });
-            $('#btn-select-all').on('click', function (e) {
+            $('.btn-select-group').on('click', function (e) {
                 e.preventDefault();
-                $('.post-check, #check-all').prop('checked', true);
+                const g = $(this).data('group');
+                groupSel('.post-check', g).add(groupSel('.check-all-group', g)).prop('checked', true);
             });
-            $('#btn-deselect-all').on('click', function (e) {
+            $('.btn-deselect-group').on('click', function (e) {
                 e.preventDefault();
-                $('.post-check, #check-all').prop('checked', false);
+                const g = $(this).data('group');
+                groupSel('.post-check', g).add(groupSel('.check-all-group', g)).prop('checked', false);
             });
             $('#check-all-terms').on('change', function () {
                 $('.term-check').prop('checked', this.checked);
@@ -534,28 +552,31 @@ class XclearDeepLAdmin
             });
 
             // ── Main translate
-            $('#btn-translate').on('click', function (e) {
+            $('.btn-translate').on('click', function (e) {
                 e.preventDefault();
 
-                const postIds    = $('.post-check:checked').map(function () { return this.value; }).get();
+                const group      = $(this).data('group');
+                const $status    = groupSel('.translate-status', group);
+                const $allBtns   = $('.btn-translate');
+                const postIds    = groupSel('.post-check', group).filter(':checked').map(function () { return this.value; }).get();
                 const langs      = $('.lang-check:checked').map(function () { return this.value; }).get();
-                const engine     = $('input[name="engine"]:checked').val() || 'deepl';
+                const engine     = 'deepl';
                 const titles     = $('#opt-titles').is(':checked') ? 1 : 0;
                 const autoCreate = $('#opt-autocreate').is(':checked') ? 1 : 0;
                 const linksOnly  = $('#opt-linksonly').is(':checked') ? 1 : 0;
                 const dryRun     = $('#opt-dryrun').is(':checked') ? 1 : 0;
 
-                if (! postIds.length) { alert('Select at least one page.'); return; }
+                if (! postIds.length) { alert('Select at least one item.'); return; }
                 if (! langs.length)   { alert('Select at least one language.'); return; }
 
-                $('#btn-translate').prop('disabled', true);
-                $('#translate-status').text('');
+                $allBtns.prop('disabled', true);
+                $status.text('');
 
                 if (dryRun) log('⚠ DRY RUN — no changes will be saved\n', '#f0a500');
 
                 // One AJAX call per (post × language) pair — keeps each request
                 // short enough to avoid gateway timeouts (504) when the engine
-                // (especially Claude) takes a while per language.
+                // takes a while per language.
                 const jobs = [];
                 postIds.forEach(function (postId) {
                     langs.forEach(function (lang) {
@@ -567,14 +588,14 @@ class XclearDeepLAdmin
 
                 function processNext() {
                     if (idx >= jobs.length) {
-                        $('#btn-translate').prop('disabled', false);
-                        $('#translate-status').text('✓ Done');
+                        $allBtns.prop('disabled', false);
+                        $status.text('✓ Done');
                         log('\n✓ All done.', '#46b450');
                         return;
                     }
 
                     const job = jobs[idx++];
-                    $('#translate-status').text('(' + idx + '/' + jobs.length + ') post #' + job.postId + ' [' + job.lang + ']…');
+                    $status.text('(' + idx + '/' + jobs.length + ') post #' + job.postId + ' [' + job.lang + ']…');
 
                     $.post(AJAXURL, {
                         action:           AJAX_ACT,
@@ -601,8 +622,8 @@ class XclearDeepLAdmin
                             log('  ✘ ' + (res.data && res.data.message ? res.data.message : 'Unknown error'), '#f86368');
                         }
                         if (quotaHit) {
-                            $('#btn-translate').prop('disabled', false);
-                            $('#translate-status').text('✘ Stopped (quota exceeded)');
+                            $allBtns.prop('disabled', false);
+                            $status.text('✘ Stopped (quota exceeded)');
                             log('\n✘ DeepL quota exceeded — stopped remaining ' + (jobs.length - idx) + ' job(s). Nothing further was translated.', '#f86368');
                             return;
                         }
@@ -623,7 +644,7 @@ class XclearDeepLAdmin
 
                 const termIds    = $('.term-check:checked').map(function () { return this.value; }).get();
                 const langs      = $('.lang-check:checked').map(function () { return this.value; }).get();
-                const engine     = $('input[name="engine"]:checked').val() || 'deepl';
+                const engine     = 'deepl';
                 const autoCreate = $('#opt-autocreate').is(':checked') ? 1 : 0;
                 const dryRun     = $('#opt-dryrun').is(':checked') ? 1 : 0;
 
@@ -742,14 +763,12 @@ class XclearDeepLAdmin
 
         $postId          = (int) ($_POST['post_id'] ?? 0);
         $rawLangs        = array_filter(array_map('trim', explode(',', sanitize_text_field($_POST['langs'] ?? ''))));
-        $engine          = in_array($_POST['engine'] ?? '', ['deepl', 'claude'], true) ? $_POST['engine'] : 'deepl';
+        $engine          = 'deepl';
         $translateTitles = ! empty($_POST['translate_titles']);
         $autoCreate      = ! empty($_POST['auto_create']);
         $dryRun          = ! empty($_POST['dry_run']);
         $linksOnly       = ! empty($_POST['links_only']);
-        $apiKey          = $engine === 'claude'
-            ? get_option(self::OPTION_CLAUDE_API_KEY, '')
-            : get_option(self::OPTION_API_KEY, '');
+        $apiKey          = get_option(self::OPTION_API_KEY, '');
 
         if (! $postId || ! $apiKey || empty($rawLangs)) {
             wp_send_json_error(['message' => 'Missing parameters (post_id, langs, or API key).']);
@@ -783,12 +802,10 @@ class XclearDeepLAdmin
 
         $termId     = (int) ($_POST['term_id'] ?? 0);
         $rawLangs   = array_filter(array_map('trim', explode(',', sanitize_text_field($_POST['langs'] ?? ''))));
-        $engine     = in_array($_POST['engine'] ?? '', ['deepl', 'claude'], true) ? $_POST['engine'] : 'deepl';
+        $engine     = 'deepl';
         $autoCreate = ! empty($_POST['auto_create']);
         $dryRun     = ! empty($_POST['dry_run']);
-        $apiKey     = $engine === 'claude'
-            ? get_option(self::OPTION_CLAUDE_API_KEY, '')
-            : get_option(self::OPTION_API_KEY, '');
+        $apiKey     = get_option(self::OPTION_API_KEY, '');
 
         if (! $termId || ! $apiKey || empty($rawLangs)) {
             wp_send_json_error(['message' => 'Missing parameters (term_id, langs, or API key).']);
@@ -1117,7 +1134,14 @@ class XclearDeepLAdmin
                 }
 
                 if ($targetData !== null) {
-                    $linkCount = $this->rewriteInternalLinks($targetData, $langCode);
+                    // A link added to the source AFTER the translation was made
+                    // never exists on the translation, so there is nothing to
+                    // rewrite — copy the missing link fields over first.
+                    $backfilled = $sourceData !== null ? $this->backfillMissingLinks($sourceData, $targetData) : 0;
+                    $linkCount  = $this->rewriteInternalLinks($targetData, $langCode) + $backfilled;
+                    if ($backfilled > 0) {
+                        $log[] = "    + Copied {$backfilled} link field(s) missing on the translation from the source.";
+                    }
                     if ($linkCount > 0) {
                         if (! $dryRun) {
                             update_post_meta($tPostId, '_elementor_data', wp_slash(json_encode($targetData, JSON_UNESCAPED_UNICODE)));
@@ -1175,6 +1199,29 @@ class XclearDeepLAdmin
                 }
             }
 
+            // Classic/Gutenberg content (posts & projects aren't built with
+            // Elementor — their body lives in post_content)
+            if ($sourceData === null && trim((string) $post->post_content) !== '') {
+                $res = $this->translateTexts([$post->post_content], $langCode, true, $apiKey, $engine);
+                if ($res !== null && isset($res[0])) {
+                    if (! $dryRun) {
+                        wp_update_post(['ID' => $tPostId, 'post_content' => wp_slash($res[0])]);
+                        $log[] = '    ✓ post_content saved.';
+                    } else {
+                        $log[] = '    [DRY RUN] Would save translated post_content.';
+                    }
+                } else {
+                    $log[] = '    ✘ post_content failed: ' . ($this->lastApiError ?: 'unknown error');
+                }
+            }
+
+            // Posts & projects: carry over date, author, featured image,
+            // categories and translate FAQ / SEO meta (runs on existing
+            // translations too, so it repairs posts translated earlier).
+            if (in_array($post->post_type, ['post', 'project'], true)) {
+                $log = array_merge($log, $this->syncPostBaseData($post, $tPostId, $langCode, $apiKey, $dryRun, $engine));
+            }
+
             // ACF fields (product CPT only)
             if ($post->post_type === 'product') {
                 $acfLog = $this->translateProductAcfFields($post, $tPostId, $langCode, $apiKey, $dryRun, $engine);
@@ -1191,6 +1238,104 @@ class XclearDeepLAdmin
                     } else {
                         $log[] = "    [DRY RUN] Title would be → \"{$result[0]}\"";
                     }
+                }
+            }
+        }
+
+        return $log;
+    }
+
+    /**
+     * Keep a translated post/project consistent with its source: publish
+     * date (drives prev/next navigation + displayed date), author, featured
+     * image, categories, and translatable meta (_bl_faq, Yoast title/desc).
+     */
+    private function syncPostBaseData(\WP_Post $source, int $targetId, string $langCode, string $apiKey, bool $dryRun, string $engine): array
+    {
+        $log = [];
+
+        if ($dryRun) {
+            return ['    [DRY RUN] Would sync date, author, featured image, categories, FAQ and SEO meta.'];
+        }
+
+        wp_update_post([
+            'ID'            => $targetId,
+            'post_date'     => $source->post_date,
+            'post_date_gmt' => $source->post_date_gmt,
+            'post_author'   => $source->post_author,
+            'edit_date'     => true,
+        ]);
+
+        $thumbId = get_post_meta($source->ID, '_thumbnail_id', true);
+        if ($thumbId) {
+            update_post_meta($targetId, '_thumbnail_id', $thumbId);
+        }
+
+        $this->copyTranslatedTerms($source->ID, $targetId, $langCode, 'category');
+        $this->copyTranslatedTerms($source->ID, $targetId, $langCode, 'project_category');
+
+        $pageTemplate = get_post_meta($source->ID, '_wp_page_template', true);
+        if ($pageTemplate) {
+            update_post_meta($targetId, '_wp_page_template', $pageTemplate);
+        }
+        $log[] = '    ✓ Synced date, author, featured image, categories.';
+
+        // _bl_faq: JSON list of {q, a}
+        $faq = json_decode((string) get_post_meta($source->ID, '_bl_faq', true), true);
+        if (is_array($faq) && ! empty($faq)) {
+            $texts = [];
+            foreach ($faq as $item) {
+                $texts[] = (string) ($item['q'] ?? '');
+                $texts[] = (string) ($item['a'] ?? '');
+            }
+            $res = $this->translateTexts($texts, $langCode, false, $apiKey, $engine);
+            if ($res !== null) {
+                foreach ($faq as $i => $item) {
+                    $faq[$i]['q'] = $res[$i * 2];
+                    $faq[$i]['a'] = $res[$i * 2 + 1];
+                }
+                update_post_meta($targetId, '_bl_faq', wp_slash(wp_json_encode($faq, JSON_UNESCAPED_UNICODE)));
+                $log[] = '    ✓ FAQ (_bl_faq) translated.';
+            } else {
+                $log[] = '    ✘ FAQ failed: ' . ($this->lastApiError ?: 'unknown error');
+            }
+        }
+
+        // Yoast SEO title + meta description
+        foreach (['_yoast_wpseo_title', '_yoast_wpseo_metadesc'] as $metaKey) {
+            $val = (string) get_post_meta($source->ID, $metaKey, true);
+            if (trim($val) === '') {
+                continue;
+            }
+            $res = $this->translateTexts([$val], $langCode, false, $apiKey, $engine);
+            if ($res !== null && isset($res[0])) {
+                update_post_meta($targetId, $metaKey, $res[0]);
+                $log[] = "    ✓ {$metaKey} translated.";
+            } else {
+                $log[] = "    ✘ {$metaKey} failed: " . ($this->lastApiError ?: 'unknown error');
+            }
+        }
+
+        // Project CPT detail meta (theme inc/projects.php). Only fills fields that
+        // are still empty on the translation, so manual edits are never overwritten.
+        if ($source->post_type === 'project') {
+            foreach (['_project_year', '_project_client', '_project_image'] as $metaKey) {
+                $val = get_post_meta($source->ID, $metaKey, true);
+                if ($val !== '' && $val !== false && trim((string) get_post_meta($targetId, $metaKey, true)) === '') {
+                    update_post_meta($targetId, $metaKey, $val);
+                }
+            }
+            foreach (['_project_short_description', '_project_application'] as $metaKey) {
+                $val = (string) get_post_meta($source->ID, $metaKey, true);
+                if (trim($val) === '' || trim((string) get_post_meta($targetId, $metaKey, true)) !== '') {
+                    continue;
+                }
+                $res = $this->translateTexts([$val], $langCode, false, $apiKey, $engine);
+                if ($res !== null && isset($res[0])) {
+                    update_post_meta($targetId, $metaKey, $res[0]);
+                    $log[] = "    ✓ {$metaKey} translated.";
+                } else {
+                    $log[] = "    ✘ {$metaKey} failed: " . ($this->lastApiError ?: 'unknown error');
                 }
             }
         }
@@ -1269,6 +1414,7 @@ class XclearDeepLAdmin
         $fieldDefs = [
             'product_short_description' => false,
             'product_advantages'        => true,
+            'product_advantages_2'      => true,
             'product_specs_html'        => true,
             'product_spare_parts_html'  => true,
             'product_data_table_html'   => true,
@@ -1371,6 +1517,77 @@ class XclearDeepLAdmin
     }
 
     /**
+     * Copies link-type settings ("…url"/"…link" arrays with a non-empty `url`)
+     * that exist on the source element but are absent/empty on the matching
+     * translated element (matched by Elementor element id, repeater items by
+     * their `_id`). Returns the number of fields copied. The copied URLs still
+     * point at the source language; rewriteInternalLinks() converts them next.
+     */
+    private function backfillMissingLinks(array $source, array &$target): int
+    {
+        $index = [];
+        $collect = function (array $els) use (&$collect, &$index) {
+            foreach ($els as $el) {
+                if (! empty($el['id'])) {
+                    $index[$el['id']] = $el['settings'] ?? [];
+                }
+                if (! empty($el['elements']) && is_array($el['elements'])) {
+                    $collect($el['elements']);
+                }
+            }
+        };
+        $collect($source);
+
+        $isLink = static fn($k, $v) => is_array($v) && isset($v['url']) && is_string($v['url']) && $v['url'] !== ''
+            && preg_match('/url|link/i', (string) $k);
+        $missing = static fn($t, $k) => ! isset($t[$k]) || ! is_array($t[$k]) || empty($t[$k]['url']);
+
+        $count = 0;
+        $walk = function (array &$els) use (&$walk, &$index, &$count, $isLink, $missing) {
+            foreach ($els as &$el) {
+                $src = (! empty($el['id']) && isset($index[$el['id']])) ? $index[$el['id']] : null;
+                if ($src !== null) {
+                    if (! isset($el['settings']) || ! is_array($el['settings'])) {
+                        $el['settings'] = [];
+                    }
+                    foreach ($src as $k => $v) {
+                        if ($isLink($k, $v) && $missing($el['settings'], $k)) {
+                            $el['settings'][$k] = $v;
+                            $count++;
+                        } elseif (is_array($v) && isset($v[0]) && is_array($v[0]) && isset($el['settings'][$k]) && is_array($el['settings'][$k])) {
+                            // Repeater: match items by _id
+                            $srcItems = [];
+                            foreach ($v as $it) {
+                                if (is_array($it) && ! empty($it['_id'])) {
+                                    $srcItems[$it['_id']] = $it;
+                                }
+                            }
+                            foreach ($el['settings'][$k] as &$tIt) {
+                                if (! is_array($tIt) || empty($tIt['_id']) || ! isset($srcItems[$tIt['_id']])) {
+                                    continue;
+                                }
+                                foreach ($srcItems[$tIt['_id']] as $ik => $iv) {
+                                    if ($isLink($ik, $iv) && $missing($tIt, $ik)) {
+                                        $tIt[$ik] = $iv;
+                                        $count++;
+                                    }
+                                }
+                            }
+                            unset($tIt);
+                        }
+                    }
+                }
+                if (! empty($el['elements']) && is_array($el['elements'])) {
+                    $walk($el['elements']);
+                }
+            }
+        };
+        $walk($target);
+
+        return $count;
+    }
+
+    /**
      * Walk an Elementor JSON tree and rewrite any internal link (Elementor
      * URL control: ['url' => '...', ...]) that points to a post which has a
      * translation in $langCode, so hardcoded buttons follow the translation.
@@ -1401,6 +1618,16 @@ class XclearDeepLAdmin
                                 $count += $this->rewriteNavLinkFields($rItem, $langCode);
                             }
 
+                            // xclear-list-category-widget: item_type=product + product_id (post ID).
+                            if (! empty($rItem['product_id']) && function_exists('pll_get_post')) {
+                                $srcId = (int) $rItem['product_id'];
+                                $tId   = (int) pll_get_post($srcId, $langCode);
+                                if ($tId && $tId !== $srcId) {
+                                    $rItem['product_id'] = (string) $tId;
+                                    $count++;
+                                }
+                            }
+
                             foreach ($rItem as &$rVal) {
                                 if (is_array($rVal) && array_key_exists('url', $rVal) && is_string($rVal['url']) && $rVal['url'] !== '') {
                                     $newUrl = $this->translateInternalUrl($rVal['url'], $langCode);
@@ -1418,6 +1645,9 @@ class XclearDeepLAdmin
                 // btn{n}_link_type + btn{n}_link_page + btn{n}_link_custom as
                 // sibling top-level settings keys (not nested in a repeater).
                 $count += $this->rewriteFlatNavButtonLinks($element['settings'], $langCode);
+
+                // <a href="..."> inside WYSIWYG/HTML strings (FAQ answers, legal text…)
+                $count += $this->rewriteHtmlHrefs($element['settings'], $langCode);
             }
 
             if (! empty($element['elements']) && is_array($element['elements'])) {
@@ -1467,6 +1697,36 @@ class XclearDeepLAdmin
         return 0;
     }
 
+    /**
+     * Rewrite internal href="" targets inside any string setting (recursively,
+     * so repeater items are covered too). Returns the number of links changed.
+     */
+    private function rewriteHtmlHrefs(array &$node, string $langCode): int
+    {
+        $count = 0;
+
+        foreach ($node as &$val) {
+            if (is_array($val)) {
+                $count += $this->rewriteHtmlHrefs($val, $langCode);
+            } elseif (is_string($val) && stripos($val, 'href=') !== false) {
+                $val = preg_replace_callback(
+                    '/(href=)(["\'])([^"\']+)\2/i',
+                    function (array $m) use ($langCode, &$count): string {
+                        $new = $this->translateInternalUrl(html_entity_decode($m[3]), $langCode);
+                        if ($new === null || $new === html_entity_decode($m[3])) {
+                            return $m[0];
+                        }
+                        $count++;
+                        return $m[1] . $m[2] . esc_url($new) . $m[2];
+                    },
+                    $val
+                );
+            }
+        }
+
+        return $count;
+    }
+
     private function rewriteFlatNavButtonLinks(array &$settings, string $langCode): int
     {
         $count = 0;
@@ -1496,7 +1756,42 @@ class XclearDeepLAdmin
         return $count;
     }
 
+    /**
+     * Public wrapper: keeps ?query and #fragment (anchors like "/page/#form"
+     * must survive), maps the site root to the translated home, then defers
+     * to translateInternalUrlBase() for pages/terms/archives.
+     */
     private function translateInternalUrl(string $url, string $langCode): ?string
+    {
+        $suffix = '';
+        $base   = $url;
+        if (preg_match('/^([^?#]*)([?#].*)$/s', $url, $m)) {
+            $base   = $m[1];
+            $suffix = $m[2];
+            if ($suffix === '#') {
+                $suffix = '';
+            }
+        }
+
+        if ($base === '') {
+            return null; // pure anchor / query — nothing to translate
+        }
+
+        $baseHost = wp_parse_url($base, PHP_URL_HOST);
+        $basePath = trim((string) wp_parse_url($base, PHP_URL_PATH), '/');
+        if ($basePath === '' && function_exists('pll_home_url') && function_exists('pll_default_language') && $langCode !== pll_default_language()) {
+            $knownHosts = array_filter([wp_parse_url(home_url(), PHP_URL_HOST), wp_parse_url(site_url(), PHP_URL_HOST)]);
+            if (! $baseHost || in_array($baseHost, $knownHosts, true) || (isset($_SERVER['HTTP_HOST']) && $baseHost === $_SERVER['HTTP_HOST'])) {
+                $home = pll_home_url($langCode);
+                return $home ? $home . $suffix : null;
+            }
+        }
+
+        $new = $this->translateInternalUrlBase($base, $langCode);
+        return $new === null ? null : $new . $suffix;
+    }
+
+    private function translateInternalUrlBase(string $url, string $langCode): ?string
     {
         if (! function_exists('pll_get_post')) {
             return null;
@@ -1565,19 +1860,28 @@ class XclearDeepLAdmin
             return 0;
         }
 
-        $args = [
-            'name'        => $slug,
-            'post_type'   => 'any',
-            'post_status' => 'publish',
-            'numberposts' => 1,
-        ];
-        if (function_exists('pll_default_language')) {
-            $args['lang'] = pll_default_language();
+        // Slugs are shared across languages, so fetch every match and pick
+        // the default-language one explicitly — relying on a 'lang' query arg
+        // alone is not reliable (it can silently return another language's
+        // post, which made links on that language's own pages look "already
+        // correct" and skip them).
+        $posts = get_posts([
+            'name'             => $slug,
+            'post_type'        => 'any',
+            'post_status'      => 'publish',
+            'numberposts'      => -1,
+            'lang'             => '',
+            'suppress_filters' => true,
+        ]);
+
+        $default = function_exists('pll_default_language') ? pll_default_language() : '';
+        foreach ($posts as $candidate) {
+            if (! $default || (function_exists('pll_get_post_language') && pll_get_post_language($candidate->ID) === $default)) {
+                return (int) $candidate->ID;
+            }
         }
 
-        $posts = get_posts($args);
-
-        return $posts ? (int) $posts[0]->ID : 0;
+        return 0;
     }
 
     private function translatePostTypeArchiveUrl(string $path, string $langCode): ?string
@@ -1822,127 +2126,14 @@ class XclearDeepLAdmin
     }
 
     /**
-     * Dispatch to the configured translation engine. $langCode is the
-     * Polylang language slug (e.g. 'nl') — resolved internally to whatever
-     * format each engine needs (DeepL target code, or a human language name
-     * for the Claude prompt).
+     * Translate via DeepL. $langCode is the Polylang language slug
+     * (e.g. 'nl'), resolved to the DeepL target code. $engine is kept for
+     * signature compatibility (DeepL is the only engine).
      */
     private function translateTexts(array $texts, string $langCode, bool $isHtml, string $apiKey, string $engine): ?array
     {
-        if ($engine === 'claude') {
-            $langName = $this->langMap[$langCode]['name'] ?? $langCode;
-            return $this->callClaude($texts, $langName, $isHtml, $apiKey);
-        }
-
         $deeplCode = $this->langMap[$langCode]['deepl'] ?? strtoupper($langCode);
         return $this->callDeepL($texts, $deeplCode, $isHtml, $apiKey);
-    }
-
-    private function callClaude(array $texts, string $targetLangName, bool $isHtml, string $apiKey): ?array
-    {
-        $results = [];
-
-        foreach (array_chunk($texts, 50) as $chunk) {
-            $chunkResult = $this->callClaudeChunk($chunk, $targetLangName, $isHtml, $apiKey);
-            if ($chunkResult === null) {
-                return null;
-            }
-            $results = array_merge($results, $chunkResult);
-        }
-
-        return $results;
-    }
-
-    private function callClaudeChunk(array $texts, string $targetLangName, bool $isHtml, string $apiKey): ?array
-    {
-        if (empty($texts)) {
-            return [];
-        }
-
-        $numbered = [];
-        foreach ($texts as $i => $t) {
-            $numbered[] = ($i + 1) . ". {$t}";
-        }
-        $joined  = implode("\n\n", $numbered);
-        $count   = count($texts);
-
-        $htmlNote = $isHtml
-            ? 'Each item may contain HTML tags. Preserve all HTML tags, attributes, and structure exactly as-is — translate only the visible text content between tags. Do not translate or alter attribute values, class names, or tag names.'
-            : 'These are plain text strings — do not add any HTML.';
-
-        $prompt = "Translate each of the following {$count} numbered text items from English to {$targetLangName}. "
-            . "{$htmlNote} Keep the same tone and meaning. Return exactly {$count} translations, "
-            . "in the same order as the input, one per item, in the \"translations\" array.\n\n{$joined}";
-
-        $body = [
-            'model'      => 'claude-haiku-4-5',
-            'max_tokens' => 8192,
-            'messages'   => [
-                ['role' => 'user', 'content' => $prompt],
-            ],
-            'output_config' => [
-                'format' => [
-                    'type'   => 'json_schema',
-                    'schema' => [
-                        'type'       => 'object',
-                        'properties' => [
-                            'translations' => [
-                                'type'  => 'array',
-                                'items' => ['type' => 'string'],
-                            ],
-                        ],
-                        'required'             => ['translations'],
-                        'additionalProperties' => false,
-                    ],
-                ],
-            ],
-        ];
-
-        $response = wp_remote_post('https://api.anthropic.com/v1/messages', [
-            'headers' => [
-                'x-api-key'         => $apiKey,
-                'anthropic-version' => '2023-06-01',
-                'content-type'      => 'application/json',
-            ],
-            'body'    => wp_json_encode($body),
-            'timeout' => 90,
-        ]);
-
-        if (is_wp_error($response)) {
-            $this->lastApiError = 'Claude network error: ' . $response->get_error_message();
-            return null;
-        }
-
-        $statusCode = (int) wp_remote_retrieve_response_code($response);
-        $rawBody    = wp_remote_retrieve_body($response);
-        $parsed     = json_decode($rawBody, true);
-
-        if ($statusCode !== 200) {
-            $msg = $parsed['error']['message'] ?? $rawBody;
-            $this->lastApiError = "Claude error (HTTP {$statusCode}): " . mb_substr((string) $msg, 0, 200);
-            return null;
-        }
-
-        $textBlock = '';
-        foreach ($parsed['content'] ?? [] as $block) {
-            if (($block['type'] ?? '') === 'text') {
-                $textBlock .= $block['text'];
-            }
-        }
-
-        $decoded = json_decode($textBlock, true);
-        if (! is_array($decoded) || empty($decoded['translations']) || ! is_array($decoded['translations'])) {
-            $this->lastApiError = 'Claude returned unparseable response.';
-            return null;
-        }
-
-        if (count($decoded['translations']) !== $count) {
-            $this->lastApiError = 'Claude returned a mismatched number of translations ('
-                . count($decoded['translations']) . " vs {$count} expected).";
-            return null;
-        }
-
-        return $decoded['translations'];
     }
 
     private function callDeepL(array $texts, string $targetLang, bool $isHtml, string $apiKey): ?array
